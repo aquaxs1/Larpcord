@@ -10,6 +10,9 @@ export const enum IpcEvents {
 
     GET_VESKTOP_RENDERER_SCRIPT = "VCD_GET_RENDERER_SCRIPT",
     GET_VESKTOP_RENDERER_CSS = "VCD_GET_RENDERER_CSS",
+
+    /** Larpcord: Discord did not start in the main window, the main process shows the error */
+    RENDERER_STARTUP_ERROR = "VCD_RENDERER_STARTUP_ERROR",
     VESKTOP_RENDERER_CSS_UPDATE = "VCD_PRELOAD_RENDERER_CSS_UPDATE",
 
     GET_VERSION = "VCD_GET_VERSION",

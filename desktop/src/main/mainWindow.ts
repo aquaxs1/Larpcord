@@ -8,6 +8,8 @@ import {
     app,
     BrowserWindow,
     BrowserWindowConstructorOptions,
+    clipboard,
+    dialog,
     Menu,
     MenuItemConstructorOptions,
     nativeTheme,
@@ -516,6 +518,52 @@ function retryUrl(url: string, description: string) {
     console.log(`retrying in ${retryDelay}ms`);
     updateSplashMessage(t("desktop.splash.loadFailed", { error: description }));
     setTimeout(() => loadUrl(url), retryDelay);
+}
+
+let startupErrorShown = false;
+
+/** Larpcord: Discord did not start in the main window. Shows the error, at most once per app start. */
+export async function showStartupError(error: string) {
+    if (startupErrorShown || !mainWin || mainWin.isDestroyed()) return;
+    startupErrorShown = true;
+    console.error("[Larpcord] Discord failed to start:", error);
+
+    if (!mainWin.isVisible()) mainWin.show();
+
+    const detailError = error.length > 1500 ? `${error.slice(0, 1500)}…` : error;
+    const enum Choice {
+        Restart,
+        Copy,
+        Close
+    }
+
+    while (true) {
+        const { response } = await dialog.showMessageBox(mainWin, {
+            type: "error",
+            title: "Larpcord",
+            message: t("desktop.startupError.title"),
+            detail: `${t("desktop.startupError.message")}\n\n${t("desktop.startupError.detail", { error: detailError })}`,
+            buttons: [
+                t("desktop.startupError.restart"),
+                t("desktop.startupError.copy"),
+                t("desktop.startupError.close")
+            ],
+            defaultId: Choice.Restart,
+            cancelId: Choice.Close,
+            noLink: true
+        });
+
+        if (response === Choice.Copy) {
+            clipboard.writeText(error);
+            continue;
+        }
+
+        if (response === Choice.Restart) {
+            app.relaunch();
+            app.quit();
+        }
+        return;
+    }
 }
 
 export async function createWindows() {
