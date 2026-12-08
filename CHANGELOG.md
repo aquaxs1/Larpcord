@@ -6,6 +6,17 @@ the GitHub release text and the changelog in the in-app update notice (`scripts/
 
 ## [Unreleased]
 
+## [0.4.6] – 2026-12-08
+
+### Fixed
+- **Confirmation dialogs.** Discord changed its confirmation dialog, and every dialog that asks "Are you sure?" in
+  Larpcord and the bundled plugins crashed when it opened. They work again.
+
+### Added
+- **Error message instead of an empty window.** If Discord does not start in Larpcord (for example after a Discord
+  update that Larpcord does not support yet), you now get a message with the actual error instead of a grey window.
+  You can copy the error and restart from there. Please report the copied error on GitHub so it can be fixed quickly.
+
 ## [0.4.5] – 2026-11-10
 
 ### Added

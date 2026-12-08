@@ -33,3 +33,9 @@ Keep these when merging upstream updates:
 - `desktop/packages/libvesktop/package.json`: explicit no-op `install` script. Without it pnpm runs `node-gyp rebuild`
   on every install (because of `binding.gyp`), which fails on Windows runners whose Visual Studio node-gyp doesn't
   know. The module is Linux-only and the build uses the prebuilt binaries; `pnpm buildLibVesktop` still compiles it.
+- `core/src/components/ConfirmModal.tsx`, `core/src/webpack/common/modals.ts` and
+  `core/packages/discord-types/src/components/Modal.d.ts`: taken from upstream Vencord `main` (2026-12-03, "fix confirm
+  modals crashing"). Discord wrapped its ConfirmModal, so Vencord reimplements it on top of `Modal`.
+- `desktop/src/preload/index.ts`: startup error detection adapted from upstream Vesktop (2026-11-22/29). Larpcord shows
+  its own dialog (`showStartupError` in `desktop/src/main/mainWindow.ts`) with Restart / Copy error instead of
+  Vesktop's "Repair", because the core is bundled and not downloaded.
