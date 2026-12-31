@@ -7,6 +7,7 @@
 import { OFFICIAL_BADGE_IDS } from "./badges";
 import { createDefaultProfile } from "./defaults";
 import { LarpError } from "./i18n";
+import { MAX_URL, safeMusicUrl } from "./mediaLimits";
 import { CustomBadge, LARP_EXPORT_VERSION, LarpActivities, LarpActivity, LarpActivityFields, LarpActivityRule, LarpActivityTimes, LarpActivityType, LarpButtonLayout, LarpConnection, LarpConnections, LarpExportFile, LarpLayout, LarpMusic, LarpMusicSource, LarpPreset, LarpProfile, LarpRole, LarpSounds, LarpTheme, ServerLarp } from "./types";
 
 /*
@@ -15,7 +16,6 @@ import { CustomBadge, LARP_EXPORT_VERSION, LarpActivities, LarpActivity, LarpAct
  */
 
 const MAX_STR = 200;
-const MAX_URL = 2_000_000; // data:-URLs für eigene Badges/Sounds dürfen groß sein
 const MAX_CUSTOM_BADGES = 50;
 const MAX_PRESETS = 100;
 
@@ -305,7 +305,7 @@ function musicSource(v: unknown): LarpMusicSource | undefined {
     if (!isObj(v)) return undefined;
     const title = str(v.title, 120);
     if (v.kind === "url") {
-        const url = safeUrl(v.url, "data:audio/");
+        const url = safeMusicUrl(v.url);
         return url ? { kind: "url", url, title } : undefined;
     }
     // Datei-IDs zeigen auf den Datenordner: nur harmlose Zeichen zulassen
@@ -313,18 +313,20 @@ function musicSource(v: unknown): LarpMusicSource | undefined {
     return id ? { kind: "file", id, title } : undefined;
 }
 
-function music(v: unknown): LarpMusic | undefined {
+export function sanitizeMusic(v: unknown): LarpMusic | undefined {
     if (!isObj(v)) return undefined;
+    const source = musicSource(v.source);
     const out: LarpMusic = {
         enabled: bool(v.enabled, true),
         muted: bool(v.muted),
-        source: musicSource(v.source),
+        source,
+        sourceKind: source?.kind ?? (v.sourceKind === "file" || v.sourceKind === "url" ? v.sourceKind : undefined),
         volume: int(v.volume, 0, 100) ?? 50,
         start: int(v.start, 0, 86_400) ?? 0,
         loop: bool(v.loop, true),
         fade: int(v.fade, 0, 30) ?? 2
     };
-    return out.source ? out : undefined;
+    return out;
 }
 
 const SNOWFLAKE = /^\d{15,21}$/;
@@ -429,7 +431,7 @@ export function sanitizeProfile(input: unknown): LarpProfile {
     const acts = activities(input.activities);
     if (acts) p.activities = acts;
 
-    const m = music(input.music);
+    const m = sanitizeMusic(input.music);
     if (m) p.music = m;
 
     const c = connections(input.connections);

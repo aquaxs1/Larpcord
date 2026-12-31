@@ -19,3 +19,6 @@ jobs:
       # Needs no dependencies: checks language files and keys used in the code
       - name: Check translations
         run: node scripts/i18n/check.mjs
+
+      - name: Run local app regression tests
+        run: node --test scripts/regression.test.mjs

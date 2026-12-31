@@ -92,6 +92,26 @@ function applyOptions() {
 }
 
 let checking: Promise<LarpUpdaterStatus> | null = null;
+let channelCheckPending = false;
+
+/** A stable-channel user must never install a prerelease, even if a download was started on Beta. */
+function isAllowedVersion(version: string | undefined) {
+    if (!version) return false;
+    // Build metadata (after +) is not a SemVer prerelease.
+    return options().channel === "beta" || !version.split("+")[0].includes("-");
+}
+
+function clearDownloadedUpdate() {
+    autoUpdater.autoInstallOnAppQuit = false;
+    setStatus({ state: "idle", update: undefined, progress: undefined, error: undefined });
+}
+
+/** Channel changes during an active check/download are handled after it has settled. */
+function runPendingChannelCheck() {
+    if (!channelCheckPending || checking || status.state === "downloading" || status.state === "downloaded") return;
+    channelCheckPending = false;
+    if (options().autoUpdate) void checkForUpdates("channel");
+}
 
 export function checkForUpdates(reason: "start" | "interval" | "manual" | "channel"): Promise<LarpUpdaterStatus> {
     if (!UPDATER_SUPPORTED) return Promise.resolve(status);
@@ -110,6 +130,7 @@ export function checkForUpdates(reason: "start" | "interval" | "manual" | "chann
         })
         .finally(() => {
             checking = null;
+            runPendingChannelCheck();
         });
     return checking;
 }
@@ -134,29 +155,33 @@ function setOptions(next: LarpUpdaterOptions) {
     applyOptions();
     scheduleChecks();
 
-    // Nach Wechsel auf „Stabil“ kein bereits geladenes Beta-Update mehr beim Beenden installieren
-    if (
-        prev.channel === "beta" &&
-        now.channel === "stable" &&
-        status.state === "downloaded" &&
-        status.update?.version.includes("-")
-    ) {
-        autoUpdater.autoInstallOnAppQuit = false;
-        setStatus({ state: "idle", update: undefined, progress: undefined });
-    } else {
+    // Revoke installation immediately, including while a prerelease is still downloading.
+    if (status.state === "downloaded" && !isAllowedVersion(status.update?.version)) clearDownloadedUpdate();
+    else {
+        if (status.state === "downloading" && !isAllowedVersion(status.update?.version)) autoUpdater.autoInstallOnAppQuit = false;
         setStatus({});
     }
 
-    if (UPDATER_SUPPORTED && prev.channel !== now.channel && now.autoUpdate) checkForUpdates("channel");
-    if (UPDATER_SUPPORTED && !prev.autoUpdate && now.autoUpdate) checkForUpdates("start");
+    if (UPDATER_SUPPORTED && prev.channel !== now.channel && now.autoUpdate) {
+        channelCheckPending = true;
+        runPendingChannelCheck();
+    }
+    if (!now.autoUpdate) channelCheckPending = false;
+    if (UPDATER_SUPPORTED && !prev.autoUpdate && now.autoUpdate) {
+        if (checking || status.state === "downloading") channelCheckPending = true;
+        else void checkForUpdates("start");
+    }
     return status;
 }
 
 function installNow() {
-    if (status.state !== "downloaded") return false;
-    log.info(`Installiere ${status.update?.version} und starte neu`);
+    if (status.state !== "downloaded" || !isAllowedVersion(status.update?.version)) return false;
+    const version = status.update!.version;
+    log.info(`Installiere ${version} und starte neu`);
     // before-quit setzt isQuitting (mainWindow.ts), damit „In den Tray minimieren“ das Beenden nicht abfängt
     setImmediate(() => {
+        // A channel switch can happen between the IPC call and the actual install.
+        if (status.state !== "downloaded" || status.update?.version !== version || !isAllowedVersion(version)) return;
         try {
             autoUpdater.quitAndInstall(true, true);
         } catch (err) {
@@ -171,7 +196,7 @@ if (UPDATER_SUPPORTED) {
     autoUpdater.logger = log;
     if (DEV_UPDATER) autoUpdater.forceDevUpdateConfig = true;
     autoUpdater.autoDownload = true;
-    autoUpdater.autoInstallOnAppQuit = true;
+    autoUpdater.autoInstallOnAppQuit = false;
     autoUpdater.fullChangelog = false;
     applyOptions();
 
@@ -180,20 +205,34 @@ if (UPDATER_SUPPORTED) {
         setStatus({ state: "not-available", lastCheck: Date.now(), error: undefined })
     );
     autoUpdater.on("update-available", (info: UpdateInfo) => {
-        autoUpdater.autoInstallOnAppQuit = true;
+        // Only a completed, currently eligible download may install on exit.
+        autoUpdater.autoInstallOnAppQuit = false;
         setStatus({ state: "downloading", update: toInfo(info), progress: 0, lastCheck: Date.now(), error: undefined });
     });
     autoUpdater.on("download-progress", (p: ProgressInfo) =>
         setStatus({ state: "downloading", progress: Math.round(p.percent) })
     );
     autoUpdater.on("update-downloaded", (info: UpdateInfo) => {
+        if (!isAllowedVersion(info.version)) {
+            log.info(`Update ${info.version} passt nicht mehr zum gewählten Kanal`);
+            clearDownloadedUpdate();
+            // Recheck after the current check promise/download has finished.
+            setImmediate(runPendingChannelCheck);
+            return;
+        }
+        autoUpdater.autoInstallOnAppQuit = true;
+        channelCheckPending = false;
         log.info(`Update ${info.version} geladen, wird spätestens beim Beenden installiert`);
         setStatus({ state: "downloaded", update: toInfo(info), progress: 100 });
     });
     autoUpdater.on("error", err => {
         log.warn("Fehler:", shortError(err));
         // Ein bereits geladenes Update bleibt installierbar
-        if (status.state !== "downloaded") setStatus({ state: "error", error: shortError(err), lastCheck: Date.now() });
+        if (status.state !== "downloaded") {
+            autoUpdater.autoInstallOnAppQuit = false;
+            setStatus({ state: "error", error: shortError(err), lastCheck: Date.now() });
+            setImmediate(runPendingChannelCheck);
+        }
     });
 
     AppEvents.once("appLoaded", () => {

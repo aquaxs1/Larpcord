@@ -7,7 +7,8 @@
 import { saveFile } from "@utils/web";
 import { Alerts } from "@webpack/common";
 
-import { formatLarpNumber, t } from "./i18n";
+import { errorText, formatLarpNumber, LarpError, t } from "./i18n";
+import { MAX_PRESET_FILE_BYTES, MAX_SONG_BYTES, safeMusicUrl } from "./mediaLimits";
 import { logger } from "./store";
 import { LARP_EXPORT_VERSION, LarpExportFile, LarpPreset } from "./types";
 
@@ -21,33 +22,39 @@ import { LARP_EXPORT_VERSION, LarpExportFile, LarpPreset } from "./types";
 
 /** Ab dieser Größe wird vor dem Speichern gewarnt */
 const WARN_BYTES = 4_000_000;
+// i18n-keys: core.export.embedFailed, core.export.errorTooLarge (LarpError)
 
 function megabytes(bytes: number) {
     return formatLarpNumber(bytes / 1_000_000, { maximumFractionDigits: 1 });
 }
 
 /** Song-Datei aus dem Datenordner als data:-URL holen (nur Desktop) */
-async function embedSong(id: string): Promise<string | undefined> {
+async function embedSong(id: string): Promise<string> {
     try {
-        if (!IS_VESKTOP) return undefined;
-        const url = VesktopNative?.larpcord?.music?.url?.(id);
-        if (!url) return undefined;
-        const blob = await (await fetch(url)).blob();
-        return await new Promise<string>((resolve, reject) => {
+        const url = IS_VESKTOP && VesktopNative?.larpcord?.music?.url?.(id);
+        if (!url) throw new Error("Missing music URL");
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`Music response: ${response.status}`);
+        const blob = await response.blob();
+        if (blob.size > MAX_SONG_BYTES) throw new Error("Oversized song");
+        const data = await new Promise<string>((resolve, reject) => {
             const reader = new FileReader();
             reader.onload = () => resolve(reader.result as string);
             reader.onerror = () => reject(reader.error);
             reader.readAsDataURL(blob);
         });
+        if (!safeMusicUrl(data)) throw new Error("Invalid music data URL");
+        return data;
     } catch (e) {
         logger.warn("Song konnte nicht eingebettet werden", e);
-        return undefined;
+        throw new LarpError("core.export.embedFailed");
     }
 }
 
 /** Kopie der Presets, in der Datei-Songs als data:-URL stecken */
 async function withEmbeddedFiles(presets: LarpPreset[]): Promise<LarpPreset[]> {
     const out: LarpPreset[] = [];
+    let musicBytes = 0;
     for (const preset of presets) {
         const source = preset.profile.music?.source;
         if (source?.kind !== "file" || !source.id) {
@@ -55,9 +62,9 @@ async function withEmbeddedFiles(presets: LarpPreset[]): Promise<LarpPreset[]> {
             continue;
         }
         const data = await embedSong(source.id);
-        out.push(data
-            ? { ...preset, profile: { ...preset.profile, music: { ...preset.profile.music!, source: { kind: "url", url: data, title: source.title } } } }
-            : preset);
+        musicBytes += data.length;
+        if (musicBytes > MAX_PRESET_FILE_BYTES) throw new LarpError("core.export.errorTooLarge");
+        out.push({ ...preset, profile: { ...preset.profile, music: { ...preset.profile.music!, source: { kind: "url", url: data, title: source.title }, sourceKind: "url" } } });
     }
     return out;
 }
@@ -72,13 +79,21 @@ export function hasSongFile(presets: LarpPreset[]) {
  * fragt Larpcord vorher nach.
  */
 export async function exportPresets(presets: LarpPreset[], filename: string, embed = false) {
-    const prepared = embed ? await withEmbeddedFiles(presets) : presets;
-    const data: LarpExportFile = {
-        version: LARP_EXPORT_VERSION,
-        presets: prepared.map(({ name, profile }) => ({ name, profile }))
-    };
-    const json = JSON.stringify(data, null, 2);
-    const file = new File([json], filename, { type: "application/json" });
+    let file: File;
+    try {
+        const prepared = embed ? await withEmbeddedFiles(presets) : presets;
+        const data: LarpExportFile = {
+            version: LARP_EXPORT_VERSION,
+            presets: prepared.map(({ name, profile }) => ({ name, profile }))
+        };
+        const json = JSON.stringify(data, null, 2);
+        file = new File([json], filename, { type: "application/json" });
+        if (file.size > MAX_PRESET_FILE_BYTES) throw new LarpError("core.export.errorTooLarge");
+    } catch (e) {
+        logger.error("Preset-Export fehlgeschlagen", e);
+        Alerts.show({ title: t("core.export.failed"), body: errorText(e), confirmText: t("common.cancel") });
+        return;
+    }
 
     if (file.size < WARN_BYTES) return saveFile(file);
 

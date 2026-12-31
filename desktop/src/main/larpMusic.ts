@@ -17,13 +17,14 @@ import { mkdir, readdir, rm, stat, writeFile } from "fs/promises";
 import { basename, extname, join } from "path";
 import { IpcEvents } from "shared/IpcEvents";
 
+import { MAX_SONG_BYTES } from "../../../core/src/plugins/larpCore/mediaLimits";
 import { DATA_DIR } from "./constants";
 import { t } from "./i18n";
 import { mainWin } from "./mainWindow";
 import { handle } from "./utils/ipcWrappers";
 
 const MUSIC_DIR = join(DATA_DIR, "larpMusic");
-const MAX_BYTES = 20 * 1024 * 1024;
+const MAX_BYTES = MAX_SONG_BYTES;
 
 /** Erlaubte Formate (alles, was Chromium ohne zusätzliche Codecs abspielt) */
 const EXTENSIONS = ["mp3", "ogg", "wav", "m4a"] as const;

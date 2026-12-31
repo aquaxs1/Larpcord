@@ -6,11 +6,12 @@
 
 import { Btn, cl, Row, Section, TextField, Toggle } from "@plugins/larpCore/hub/components";
 import { t, useLarpLocale } from "@plugins/larpCore/i18n";
+import { safeMusicUrl } from "@plugins/larpCore/mediaLimits";
 import { LarpStore, useLarpProfile } from "@plugins/larpCore/store";
 import { LarpMusic } from "@plugins/larpCore/types";
 import { useEffect, useState } from "@webpack/common";
 
-import { acquire, isPlaying, onPlayerChange, release, songTitle, sourceUrl } from "./audio";
+import { acquire, isPlaying, onPlayerChange, songTitle, sourceUrl } from "./audio";
 
 const DEFAULTS: LarpMusic = { enabled: true, muted: false, volume: 50, start: 0, loop: true, fade: 2 };
 
@@ -74,12 +75,13 @@ export function MusicTab() {
     // Vorschau im Hub: hält den Player offen, solange der Knopf aktiv ist
     const [preview, setPreview] = useState(false);
     useEffect(() => onPlayerChange(() => setTick(x => x + 1)), []);
-    useEffect(() => () => {
-        if (preview) release();
-    }, [preview]);
-
-    const kind = music.source?.kind ?? (IS_VESKTOP ? "file" : "url");
+    const kind = music.source?.kind ?? music.sourceKind ?? (IS_VESKTOP ? "file" : "url");
     const playable = !!sourceUrl(music.source);
+    // The effect owns exactly one acquisition; toggling off or unmounting only releases that acquisition.
+    useEffect(() => preview && playable ? acquire() : undefined, [preview, playable]);
+    useEffect(() => {
+        if (!playable) setPreview(false);
+    }, [playable]);
 
     return (
         <Section title={t("music.title")} description={t("music.description")}>
@@ -90,7 +92,7 @@ export function MusicTab() {
                 <select
                     className={cl("input", "input-medium")}
                     value={kind}
-                    onChange={e => update({ source: undefined, ...(e.currentTarget.value === "url" ? { source: { kind: "url", url: "" } } : {}) })}
+                    onChange={e => update({ source: undefined, sourceKind: e.currentTarget.value === "url" ? "url" : "file" })}
                 >
                     <option value="file">{t("music.sourceFile")}</option>
                     <option value="url">{t("music.sourceUrl")}</option>
@@ -104,6 +106,7 @@ export function MusicTab() {
                         <TextField
                             value={music.source?.kind === "url" ? music.source.url : undefined}
                             placeholder="https://…/song.mp3"
+                            validate={url => safeMusicUrl(url) ? undefined : t("music.errorUrl")}
                             onCommit={url => update({ source: url ? { kind: "url", url, title: music.source?.title } : undefined })}
                         />
                     </Row>
@@ -154,15 +157,7 @@ export function MusicTab() {
                 <div className={cl("inline")} style={{ marginTop: 8 }}>
                     <Btn
                         variant="secondary"
-                        onClick={() => {
-                            if (preview) {
-                                release();
-                                setPreview(false);
-                            } else {
-                                acquire();
-                                setPreview(true);
-                            }
-                        }}
+                        onClick={() => setPreview(v => !v)}
                     >
                         {preview ? t("music.player.pause") : t("music.preview")}
                     </Btn>

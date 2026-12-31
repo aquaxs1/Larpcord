@@ -9,7 +9,7 @@ import { t, useLarpLocale } from "@plugins/larpCore/i18n";
 import { LarpStore, useLarpProfile } from "@plugins/larpCore/store";
 import { useEffect, useReducer } from "@webpack/common";
 
-import { acquire, isPaused, onPlayerChange, release, songTitle, togglePause } from "./audio";
+import { acquire, isPaused, onPlayerChange, songTitle, togglePause } from "./audio";
 
 /*
  * Mini-Player im eigenen Profil. Solange diese Komponente sichtbar ist (Popout oder
@@ -22,10 +22,7 @@ function Player() {
     const [, forceUpdate] = useReducer((x: number) => x + 1, 0);
 
     useEffect(() => onPlayerChange(forceUpdate), []);
-    useEffect(() => {
-        acquire();
-        return release;
-    }, []);
+    useEffect(() => acquire(), []);
 
     const { music } = larp;
     if (!music?.enabled || !music.source) return null;

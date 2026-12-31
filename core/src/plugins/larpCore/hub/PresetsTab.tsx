@@ -6,6 +6,7 @@
 
 import { exportPresets, hasSongFile } from "@plugins/larpCore/exportFile";
 import { errorText, LarpError, t, tNode, useLarpLocale } from "@plugins/larpCore/i18n";
+import { MAX_PRESET_FILE_BYTES } from "@plugins/larpCore/mediaLimits";
 import { LarpStore, logger, presetKey, useLarpProfile } from "@plugins/larpCore/store";
 import { LarpPreset } from "@plugins/larpCore/types";
 import { parseExportFile } from "@plugins/larpCore/validate";
@@ -20,7 +21,7 @@ async function importFile() {
     const file = await chooseFile(".json,application/json");
     if (!file) return;
     try {
-        if (file.size > 20_000_000) throw new LarpError("core.import.errorTooLarge");
+        if (file.size > MAX_PRESET_FILE_BYTES) throw new LarpError("core.import.errorTooLarge");
         const parsed = parseExportFile(await file.text());
         const count = LarpStore.importPresets(parsed.presets);
         showToast(t("core.import.success", { count }), Toasts.Type.SUCCESS);

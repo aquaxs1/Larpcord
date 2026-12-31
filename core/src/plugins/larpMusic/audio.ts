@@ -107,12 +107,14 @@ function currentSettings(): LarpMusic | undefined {
 export function acquire() {
     listeners++;
     start();
-}
-
-/** Ansicht geschlossen */
-export function release() {
-    listeners = Math.max(0, listeners - 1);
-    if (listeners === 0) stop();
+    // The caller owns a single release, including React effect cleanup or repeated cleanup.
+    let released = false;
+    return () => {
+        if (released) return;
+        released = true;
+        listeners = Math.max(0, listeners - 1);
+        if (listeners === 0) stop();
+    };
 }
 
 function start() {

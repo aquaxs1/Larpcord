@@ -11,7 +11,8 @@
         "dev": "node scripts/build.mjs --dev && pnpm -C desktop exec electron .",
         "package": "node scripts/build.mjs && pnpm -C desktop exec electron-builder --publish never",
         "icons": "python scripts/generate-icons.py",
-        "i18n:check": "node scripts/i18n/check.mjs"
+        "i18n:check": "node scripts/i18n/check.mjs",
+        "test:regressions": "node --test scripts/regression.test.mjs"
     },
     "engines": {
         "node": ">=22",

@@ -168,6 +168,8 @@ export interface LarpMusic {
     /** Globaler Stumm-Schalter */
     muted: boolean;
     source?: LarpMusicSource;
+    /** Auswahl im Einstellungsmenü, auch wenn noch keine gültige Quelle eingetragen ist. */
+    sourceKind?: LarpMusicSource["kind"];
     /** 0–100 */
     volume: number;
     /** Startzeitpunkt im Song (Sekunden) */
